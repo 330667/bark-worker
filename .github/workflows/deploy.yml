@@ -27,15 +27,15 @@ jobs:
       contents: write
       
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 26
 
       - name: Install wrangler
-        run: npm install -g wrangler
+        run: npm install -g wrangler@latest
 
       - name: Verify Cloudflare API Token
         run: |
@@ -47,31 +47,41 @@ jobs:
           
       - name: Check and Create D1 Database
         run: |
-          set -x
-          DB_LIST=$(wrangler d1 list --json)
-          DB_ID=$(echo $DB_LIST | jq -r '.[] | select(.name == "database-bark") | .uuid')
-      
+          DB_ID=$(wrangler d1 list --json | jq -r '.[] | select(.name == "database-bark") | .uuid')
+
           if [ -z "$DB_ID" ]; then
-            CREATE_OUTPUT=$(wrangler d1 create database-bark)
-            DB_ID=$(echo "$CREATE_OUTPUT" | sed -n 's/.*"database_id": "\([a-f0-9-]*\)".*/\1/p')
+            echo "Creating database-bark..."
+            wrangler d1 create database-bark
+            DB_ID=$(wrangler d1 list --json | jq -r '.[] | select(.name == "database-bark") | .uuid')
           else
             echo "Found existing database-bark database"
           fi
-      
+
+          if [ -z "$DB_ID" ]; then
+            echo "Error: Failed to retrieve D1 Database ID"
+            exit 1
+          fi
+
           echo "Database ID: $DB_ID"
           echo "DB_ID=$DB_ID" >> $GITHUB_ENV
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ inputs.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ inputs.CLOUDFLARE_API_TOKEN }}
-
-      - name: Update wrangler.toml
+      
+      - name: Apply D1 Migrations
         run: |
-          sed -i 's/"database_id": ".*"/"database_id": "'$DB_ID'"/' wrangler.json
+          wrangler d1 migrations apply database-bark --remote
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      - name: Update wrangler.jsonc
+        run: |
+          sed -i "s/\"database_id\": \".*\"/\"database_id\": \"${DB_ID}\"/" wrangler.jsonc
 
       - name: Deploy worker
-        uses: cloudflare/wrangler-action@v3.14.1
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ inputs.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ inputs.CLOUDFLARE_ACCOUNT_ID }}
           command: "deploy"
-          wranglerVersion: "4.16.1"
