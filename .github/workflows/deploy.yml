@@ -3,17 +3,21 @@ name: Deploy
 on:
   push:
     branches:
+      - main
+      # If you want to use Github Action for deploying each time you commited, uncomment this or modify to correct branch
+      # And you need to set correct credential in Github Secrets
+      # - master
   workflow_dispatch:
     inputs:
       CLOUDFLARE_ACCOUNT_ID:
-        description: "Cloudflare Account ID"
+        description: "Cloudflare Account ID (Using Secrets if not specified)"
         default: ""
-        required: true
+        required: false
         type: string
       CLOUDFLARE_API_TOKEN:
-        description: "Cloudflare API Token"
+        description: "Cloudflare API Token (Using Secrets if not specified)"
         default: ""
-        required: true
+        required: false
         type: string
 
 jobs:
@@ -22,6 +26,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ inputs.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ inputs.CLOUDFLARE_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       
     steps:
       - uses: actions/checkout@v7
@@ -38,9 +45,6 @@ jobs:
         run: |
           echo "Verifying Cloudflare API Token..."
           wrangler whoami
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ inputs.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ inputs.CLOUDFLARE_API_TOKEN }}
           
       - name: Check and Create D1 Database
         run: |
@@ -61,9 +65,6 @@ jobs:
 
           echo "Database ID: $DB_ID"
           echo "DB_ID=$DB_ID" >> $GITHUB_ENV
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ inputs.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ inputs.CLOUDFLARE_API_TOKEN }}
 
       - name: Update wrangler.jsonc
         run: |
@@ -72,13 +73,10 @@ jobs:
       - name: Apply D1 Migrations
         run: |
           wrangler d1 migrations apply database-bark --remote
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ inputs.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ inputs.CLOUDFLARE_API_TOKEN }}
 
       - name: Deploy worker
         uses: cloudflare/wrangler-action@v4
         with:
-          apiToken: ${{ inputs.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ inputs.CLOUDFLARE_ACCOUNT_ID }}
+          apiToken: ${{ inputs.CLOUDFLARE_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ inputs.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: "deploy"
